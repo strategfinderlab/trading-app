@@ -64,15 +64,17 @@ export default function AnalisisPage() {
       });
   }, []);
 
-  // Todas las estrategias registradas, sin limitarse
-  // a las que el cálculo considera mejores.
+  // Todas las estrategias individuales.
+  // MIX queda excluida.
   const estrategiasAnalisis = Array.from(
-    new Set([
-      "MIX",
-      ...getStrategies(data).filter(
-        (e: string) => Boolean(e) && e !== "id"
+    new Set(
+      getStrategies(data).filter(
+        (e: string) =>
+          Boolean(e) &&
+          e !== "id" &&
+          e !== "MIX"
       )
-    ])
+    )
   );
 
   return (
@@ -106,13 +108,13 @@ export default function AnalisisPage() {
       <MixDiaMesChart data={data} />
 
       <h2 className="text-2xl font-bold mt-12 mb-6 border-b border-[#d4af37] pb-2">
-        🕒 Análisis por día y hora
+        🏆 Mejores estrategias por hora y día
       </h2>
 
       <p className="text-gray-400 text-sm mb-6">
-        Número de entradas y resultado acumulado de todas las estrategias
-        para cada día de la semana y hora de entrada.
-        Solo se incluyen operaciones contabilizadas.
+        Comparación de todas las estrategias individuales.
+        MIX no participa en la selección de ganadores.
+        Solo se contabilizan las entradas marcadas como SI.
       </p>
 
       <HorasFijasTabla

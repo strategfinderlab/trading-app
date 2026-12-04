@@ -35,11 +35,63 @@ function parseFecha(str: string) {
   return isNaN(fecha.getTime()) ? null : fecha;
 }
 
-function formatoResultado(valor: number) {
+function formatoResultado(valor: number | null) {
+  if (valor === null) return "—";
+
   return valor.toLocaleString("es-ES", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
   });
+}
+
+function calcularMejor(
+  entradas: any[],
+  estrategias: string[]
+) {
+  if (entradas.length === 0 || estrategias.length === 0) {
+    return {
+      nombre: "—",
+      resultado: null
+    };
+  }
+
+  const resultados = estrategias.map(estrategia => {
+    const total = entradas.reduce(
+      (suma: number, r: any) => {
+        const valor = Number(r[estrategia]);
+
+        return suma + (
+          Number.isFinite(valor) ? valor : 0
+        );
+      },
+      0
+    );
+
+    return {
+      nombre: estrategia,
+      resultado: total
+    };
+  });
+
+  const mejorResultado = Math.max(
+    ...resultados.map(r => r.resultado)
+  );
+
+  const ganadoras = resultados.filter(
+    r => Math.abs(r.resultado - mejorResultado) < 0.000001
+  );
+
+  return {
+    nombre: ganadoras.map(r => r.nombre).join(" / "),
+    resultado: mejorResultado
+  };
+}
+
+function colorResultado(valor: number | null) {
+  if (valor === null) return "text-gray-400";
+  if (valor > 0) return "text-green-400";
+  if (valor < 0) return "text-red-400";
+  return "text-gray-400";
 }
 
 export default function HorasFijasTabla({
@@ -47,153 +99,218 @@ export default function HorasFijasTabla({
   estrategias
 }: Props) {
 
-  // Reconstruimos MIX igual que en el análisis por horas.
+  // Mismo procesamiento que el análisis por horas.
   const dataMix = reconstruirMix(data);
 
+  // Todas las estrategias individuales, excepto MIX.
   const estrategiasUnicas = Array.from(
     new Set(
       estrategias.filter(
-        e => Boolean(e) && e !== "id"
+        e =>
+          Boolean(e) &&
+          e !== "id" &&
+          e !== "MIX"
       )
     )
   );
 
-  const resultados: any[] = [];
+  // Preparar las operaciones y sus fechas.
+  const operaciones = dataMix.map((r: any) => ({
+    ...r,
+    fechaCalculada: parseFecha(r["Fecha"])
+  })).filter((r: any) => r.fechaCalculada !== null);
+
+  // ==========================================
+  // TABLA 1: MEJOR ESTRATEGIA POR HORA
+  // SEMANA COMPLETA
+  // ==========================================
+
+  const resultadosHora = horas.map(hora => {
+
+    const entradas = operaciones.filter(
+      (r: any) =>
+        r.fechaCalculada.getHours() === hora
+    );
+
+    const mejor = calcularMejor(
+      entradas,
+      estrategiasUnicas
+    );
+
+    return {
+      hora,
+      entradas: entradas.length,
+      ...mejor
+    };
+  });
+
+  // ==========================================
+  // TABLA 2: MEJOR ESTRATEGIA POR DÍA Y HORA
+  // ==========================================
+
+  const resultadosDiaHora: any[] = [];
 
   dias.forEach(dia => {
+
     horas.forEach(hora => {
 
-      const entradas = dataMix.filter((r: any) => {
-        const fecha = parseFecha(r["Fecha"]);
-
-        if (!fecha) return false;
-
-        return (
+      const entradas = operaciones.filter(
+        (r: any) =>
           r["Día semana"] === dia &&
-          fecha.getHours() === hora
-        );
-      });
+          r.fechaCalculada.getHours() === hora
+      );
 
-      const fila: any = {
+      const mejor = calcularMejor(
+        entradas,
+        estrategiasUnicas
+      );
+
+      resultadosDiaHora.push({
         dia,
         hora,
-        entradas: entradas.length
-      };
-
-      estrategiasUnicas.forEach(estrategia => {
-
-        fila[estrategia] = entradas.reduce(
-          (total: number, r: any) => {
-            const valor = Number(r[estrategia]);
-
-            return total + (
-              Number.isFinite(valor) ? valor : 0
-            );
-          },
-          0
-        );
-
+        entradas: entradas.length,
+        ...mejor
       });
 
-      resultados.push(fila);
     });
+
   });
 
   return (
-    <div className="w-full mt-6">
+    <div className="flex flex-col gap-12 w-full">
 
-      <div className="overflow-x-auto rounded-lg border border-[#333]">
+      {/* TABLA 1: SEMANA COMPLETA POR HORA */}
 
-        <table className="w-full min-w-max text-sm text-right text-white">
+      <section>
 
-          <thead className="bg-[#202020] text-[#d4af37]">
+        <h3 className="text-lg font-bold text-[#d4af37] mb-4">
+          🕒 Mejor estrategia por hora (semana completa)
+        </h3>
 
-            <tr>
-              <th className="px-4 py-4 text-left sticky left-0 bg-[#202020] z-10">
-                Día
-              </th>
+        <p className="text-sm text-gray-400 mb-4">
+          Se comparan todas las operaciones de cada hora,
+          independientemente del día de la semana.
+        </p>
 
-              <th className="px-4 py-4">
-                Hora
-              </th>
+        <div className="overflow-x-auto rounded-lg border border-[#333]">
 
-              <th className="px-4 py-4">
-                Entradas
-              </th>
+          <table className="w-full min-w-[550px] text-sm text-white">
 
-              {estrategiasUnicas.map(estrategia => (
-                <th
-                  key={estrategia}
-                  className="px-4 py-4 whitespace-nowrap"
-                >
-                  {estrategia}
-                </th>
-              ))}
-
-            </tr>
-
-          </thead>
-
-          <tbody>
-
-            {resultados.map((fila, index) => (
-
-              <tr
-                key={`${fila.dia}-${fila.hora}`}
-                className={`border-t border-[#333] ${
-                  index % 2 === 0
-                    ? "bg-[#111]"
-                    : "bg-[#191919]"
-                }`}
-              >
-
-                <td className="px-4 py-3 text-left font-semibold sticky left-0 z-10 bg-inherit">
-                  {fila.dia}
-                </td>
-
-                <td className="px-4 py-3 whitespace-nowrap">
-                  {String(fila.hora).padStart(2, "0")}:00
-                </td>
-
-                <td className="px-4 py-3 font-semibold">
-                  {fila.entradas}
-                </td>
-
-                {estrategiasUnicas.map(estrategia => {
-
-                  const valor = fila[estrategia];
-
-                  return (
-                    <td
-                      key={estrategia}
-                      className={`px-4 py-3 font-medium ${
-                        valor > 0
-                          ? "text-green-400"
-                          : valor < 0
-                          ? "text-red-400"
-                          : "text-gray-400"
-                      }`}
-                    >
-                      {formatoResultado(valor)}
-                    </td>
-                  );
-
-                })}
-
+            <thead className="bg-[#202020] text-[#d4af37]">
+              <tr>
+                <th className="px-4 py-4 text-left">Hora</th>
+                <th className="px-4 py-4 text-center">Entradas</th>
+                <th className="px-4 py-4 text-left">Mejor estrategia</th>
+                <th className="px-4 py-4 text-right">Resultado</th>
               </tr>
+            </thead>
 
-            ))}
+            <tbody>
+              {resultadosHora.map(fila => (
+                <tr
+                  key={fila.hora}
+                  className="border-t border-[#333] bg-[#151515]"
+                >
+                  <td className="px-4 py-4 font-semibold">
+                    {String(fila.hora).padStart(2, "0")}:00
+                  </td>
 
-          </tbody>
+                  <td className="px-4 py-4 text-center">
+                    {fila.entradas}
+                  </td>
 
-        </table>
+                  <td className="px-4 py-4 font-bold text-[#d4af37]">
+                    {fila.nombre}
+                  </td>
 
-      </div>
+                  <td className={`px-4 py-4 text-right font-semibold ${
+                    colorResultado(fila.resultado)
+                  }`}>
+                    {formatoResultado(fila.resultado)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
 
-      <p className="text-xs text-gray-500 mt-3">
-        7 días × 6 horas. Los resultados representan la suma
-        acumulada de cada estrategia. Las combinaciones sin
-        operaciones muestran cero.
+          </table>
+        </div>
+
+      </section>
+
+      {/* TABLA 2: CADA DÍA Y CADA HORA */}
+
+      <section>
+
+        <h3 className="text-lg font-bold text-[#d4af37] mb-4">
+          📅 Mejor estrategia por día y hora
+        </h3>
+
+        <p className="text-sm text-gray-400 mb-4">
+          Se busca la mejor estrategia para cada combinación
+          de día de la semana y hora de entrada.
+        </p>
+
+        <div className="overflow-x-auto rounded-lg border border-[#333]">
+
+          <table className="w-full min-w-[600px] text-sm text-white">
+
+            <thead className="bg-[#202020] text-[#d4af37]">
+              <tr>
+                <th className="px-4 py-4 text-left">Día</th>
+                <th className="px-4 py-4 text-center">Hora</th>
+                <th className="px-4 py-4 text-center">Entradas</th>
+                <th className="px-4 py-4 text-left">Mejor estrategia</th>
+                <th className="px-4 py-4 text-right">Resultado</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {resultadosDiaHora.map((fila, index) => (
+                <tr
+                  key={`${fila.dia}-${fila.hora}`}
+                  className={`border-t border-[#333] ${
+                    index % 2 === 0
+                      ? "bg-[#151515]"
+                      : "bg-[#1c1c1c]"
+                  }`}
+                >
+
+                  <td className="px-4 py-3 font-semibold">
+                    {fila.dia}
+                  </td>
+
+                  <td className="px-4 py-3 text-center">
+                    {String(fila.hora).padStart(2, "0")}:00
+                  </td>
+
+                  <td className="px-4 py-3 text-center">
+                    {fila.entradas}
+                  </td>
+
+                  <td className="px-4 py-3 font-bold text-[#d4af37]">
+                    {fila.nombre}
+                  </td>
+
+                  <td className={`px-4 py-3 text-right font-semibold ${
+                    colorResultado(fila.resultado)
+                  }`}>
+                    {formatoResultado(fila.resultado)}
+                  </td>
+
+                </tr>
+              ))}
+            </tbody>
+
+          </table>
+
+        </div>
+
+      </section>
+
+      <p className="text-xs text-gray-500">
+        Se comparan todas las estrategias individuales, excluyendo MIX.
+        La ganadora es la que obtiene el mayor resultado acumulado.
+        En caso de empate se muestran todas las ganadoras.
       </p>
 
     </div>
