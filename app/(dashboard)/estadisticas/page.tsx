@@ -29,7 +29,108 @@ type ResultadoPersonalizado = {
   nombre: string;
   porDia: Record<string, number>;
   total: number;
+  serieR: number[];
 };
+
+
+// Calcula las mismas métricas que calcularMetricas, pero sobre la serie
+// concreta generada por la estrategia personalizada.
+function calcularMetricasSerie(serieEntrada: number[], estrategia: string) {
+  const serieR = serieEntrada.filter(v => Number.isFinite(v));
+  if (serieR.length === 0) return null;
+
+  const wins = serieR.filter(v => v > 0);
+  const losses = serieR.filter(v => v < 0);
+  const be = serieR.filter(v => v === 0);
+  const total = serieR.length;
+
+  const tpRate = wins.length / total;
+  const beRate = be.length / total;
+  const slRate = losses.length / total;
+
+  const avgWin = wins.length
+    ? wins.reduce((a, b) => a + b, 0) / wins.length
+    : 0;
+  const avgLoss = losses.length
+    ? Math.abs(losses.reduce((a, b) => a + b, 0) / losses.length)
+    : 0;
+
+  const expectancy = (tpRate * avgWin) - (slRate * avgLoss);
+  const grossProfit = wins.reduce((a, b) => a + b, 0);
+  const grossLoss = Math.abs(losses.reduce((a, b) => a + b, 0));
+  const profitFactor = grossLoss > 0
+    ? grossProfit / grossLoss
+    : grossProfit > 0 ? 999 : 0;
+  const payoff = avgLoss > 0 ? avgWin / avgLoss : 0;
+  const kelly = payoff > 0 ? tpRate - (slRate / payoff) : 0;
+
+  const mediaR = serieR.reduce((a, b) => a + b, 0) / total;
+  const desviacionR = Math.sqrt(
+    serieR.reduce((a, v) => a + Math.pow(v - mediaR, 2), 0) / total
+  );
+  const sharpe = desviacionR > 0 ? mediaR / desviacionR : 0;
+  const sqn = desviacionR > 0
+    ? (mediaR / desviacionR) * Math.sqrt(total)
+    : 0;
+
+  let maxLosses = 0;
+  let actualLosses = 0;
+  serieR.forEach(v => {
+    if (v < 0) {
+      actualLosses++;
+      maxLosses = Math.max(maxLosses, actualLosses);
+    } else {
+      actualLosses = 0;
+    }
+  });
+
+  const equity = [0];
+  serieR.forEach(r => equity.push(equity[equity.length - 1] + r));
+
+  let peak = equity[0];
+  let maxDD = 0;
+  equity.forEach(v => {
+    if (v > peak) peak = v;
+    const dd = peak - v;
+    if (dd > maxDD) maxDD = dd;
+  });
+
+  const retornoTotal = equity[equity.length - 1];
+  const calmar = maxDD > 0
+    ? retornoTotal / maxDD
+    : retornoTotal > 0 ? 999 : 0;
+
+  const score =
+    expectancy * 60 +
+    Math.min(profitFactor, 5) * 8 +
+    Math.min(calmar, 10) * 3 +
+    Math.min(sharpe, 5) * 3 +
+    Math.min(sqn, 6) * 4 +
+    20 / (1 + maxDD) +
+    payoff * 2 +
+    Math.max(0, kelly) * 8 +
+    tpRate * 8 +
+    beRate * 2 -
+    slRate * 10;
+
+  return {
+    estrategia,
+    tpRate,
+    beRate,
+    slRate,
+    expectancy,
+    profitFactor,
+    sharpe,
+    sqn,
+    maxDD,
+    retornoTotal,
+    calmar,
+    payoff,
+    kelly,
+    maxLosses,
+    score
+  };
+}
 
 export default function EstadisticasPage() {
 
@@ -76,10 +177,22 @@ export default function EstadisticasPage() {
     estrategias.filter((e: string) => e !== "MIX")
   );
 
-  const metricas = calcularMetricas(
+  const metricasOriginales = calcularMetricas(
     data,
     estrategias.filter((e: string) => e !== "MIX")
   );
+
+  const metricaPersonalizada = resultadoPersonalizado?.serieR?.length
+    ? calcularMetricasSerie(
+        resultadoPersonalizado.serieR,
+        resultadoPersonalizado.nombre
+      )
+    : null;
+
+  const metricas = [
+    ...metricasOriginales,
+    ...(metricaPersonalizada ? [metricaPersonalizada] : [])
+  ].sort((a: any, b: any) => b.score - a.score);
 
   const filtros = calcularFiltros(data) as Filtro[];
 

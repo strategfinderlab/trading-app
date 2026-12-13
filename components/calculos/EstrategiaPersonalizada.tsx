@@ -8,6 +8,7 @@ type ResultadoPersonalizado = {
   nombre: string;
   porDia: Record<string, number>;
   total: number;
+  serieR: number[];
 };
 
 type Props = {
@@ -58,9 +59,9 @@ export default function EstrategiaPersonalizada({
   onResultadoChange
 }: Props) {
 
-  // Incluimos MIX porque también puede utilizarse como estrategia base.
+  // MIX no se ofrece como opción: solo se pueden elegir estrategias reales.
   const opciones = estrategias.filter(
-    e => e && e !== "id"
+    e => e && e !== "id" && e !== "MIX"
   );
 
   const primeraEstrategia = opciones[0] || "";
@@ -71,7 +72,7 @@ export default function EstrategiaPersonalizada({
     Record<string, string>
   >(
     Object.fromEntries(
-      dias.map(dia => [dia, opciones.includes("MIX") ? "MIX" : primeraEstrategia])
+      dias.map(dia => [dia, primeraEstrategia])
     )
   );
 
@@ -140,7 +141,13 @@ export default function EstrategiaPersonalizada({
         }
 
         if (config.excepciones && typeof config.excepciones === "object") {
-          setExcepciones(config.excepciones);
+          // Evitamos recuperar excepciones antiguas que seleccionaban MIX.
+          const excepcionesValidas = Object.fromEntries(
+            Object.entries(config.excepciones).filter(
+              ([, estrategia]) => estrategia !== "MIX"
+            )
+          );
+          setExcepciones(excepcionesValidas as Record<string, string>);
         }
 
         if (
@@ -159,7 +166,11 @@ export default function EstrategiaPersonalizada({
         }
 
         if (config.estrategiaExcepcion !== undefined) {
-          setEstrategiaExcepcion(config.estrategiaExcepcion);
+          setEstrategiaExcepcion(
+            opciones.includes(config.estrategiaExcepcion)
+              ? config.estrategiaExcepcion
+              : primeraEstrategia
+          );
         }
       }
     } catch (error) {
@@ -211,6 +222,7 @@ export default function EstrategiaPersonalizada({
   const resultados = useMemo(() => {
 
     const resumen: Record<string, number> = {};
+    const serieR: number[] = [];
 
     dias.forEach(dia => {
       resumen[dia] = 0;
@@ -268,19 +280,21 @@ export default function EstrategiaPersonalizada({
 
       if (!estrategia) return;
 
-      // Si la estrategia es MIX, usamos el MIX reconstruido.
       const valor = convertirR(row[estrategia]);
 
       if (valor === null) return;
 
       resumen[dia] += valor;
+
+      // Conservamos el orden cronológico original de las operaciones.
+      serieR.push(valor);
     });
 
     Object.keys(resumen).forEach(dia => {
       resumen[dia] = Number(resumen[dia].toFixed(2));
     });
 
-    return resumen;
+    return { resumen, serieR };
 
   }, [
     datosConMix,
@@ -292,7 +306,7 @@ export default function EstrategiaPersonalizada({
 
   const total = Number(
     dias.reduce(
-      (acc, dia) => acc + (resultados[dia] || 0),
+      (acc, dia) => acc + (resultados.resumen[dia] || 0),
       0
     ).toFixed(2)
   );
@@ -305,8 +319,9 @@ export default function EstrategiaPersonalizada({
 
     onResultadoChange({
       nombre: nombre.trim() || "Personalizada",
-      porDia: resultados,
-      total
+      porDia: resultados.resumen,
+      total,
+      serieR: resultados.serieR
     });
 
   }, [nombre, resultados, total, onResultadoChange]);
@@ -359,7 +374,7 @@ export default function EstrategiaPersonalizada({
       Object.fromEntries(
         dias.map(dia => [
           dia,
-          opciones.includes("MIX") ? "MIX" : primeraEstrategia
+          primeraEstrategia
         ])
       )
     );
