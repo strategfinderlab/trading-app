@@ -127,7 +127,7 @@ export default function EstrategiaPersonalizada({
             const guardada = config.estrategiasDia[dia];
 
             nuevasEstrategias[dia] =
-              opciones.includes(guardada)
+              guardada === "" || opciones.includes(guardada)
                 ? guardada
                 : primeraEstrategia;
 
@@ -166,9 +166,13 @@ export default function EstrategiaPersonalizada({
         }
 
         if (config.estrategiaExcepcion !== undefined) {
+          const guardada = config.estrategiaExcepcion;
+
           setEstrategiaExcepcion(
-            opciones.includes(config.estrategiaExcepcion)
-              ? config.estrategiaExcepcion
+            guardada === "" ||
+            guardada === "NO_CONTAR" ||
+            opciones.includes(guardada)
+              ? guardada
               : primeraEstrategia
           );
         }
