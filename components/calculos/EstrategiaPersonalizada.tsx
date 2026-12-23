@@ -8,6 +8,8 @@ type ResultadoPersonalizado = {
   nombre: string;
   porDia: Record<string, number>;
   total: number;
+  entradasPorDia: Record<string, number>;
+  entradasTotal: number;
   serieR: number[];
 };
 
@@ -226,10 +228,12 @@ export default function EstrategiaPersonalizada({
   const resultados = useMemo(() => {
 
     const resumen: Record<string, number> = {};
+    const entradasPorDia: Record<string, number> = {};
     const serieR: number[] = [];
 
     dias.forEach(dia => {
       resumen[dia] = 0;
+      entradasPorDia[dia] = 0;
     });
 
     datosConMix.forEach((row: any) => {
@@ -289,8 +293,10 @@ export default function EstrategiaPersonalizada({
       if (valor === null) return;
 
       resumen[dia] += valor;
+      entradasPorDia[dia] += 1;
 
       // Conservamos el orden cronológico original de las operaciones.
+      // Las operaciones BE también cuentan como entradas utilizadas.
       serieR.push(valor);
     });
 
@@ -298,7 +304,7 @@ export default function EstrategiaPersonalizada({
       resumen[dia] = Number(resumen[dia].toFixed(2));
     });
 
-    return { resumen, serieR };
+    return { resumen, entradasPorDia, serieR };
 
   }, [
     datosConMix,
@@ -315,6 +321,11 @@ export default function EstrategiaPersonalizada({
     ).toFixed(2)
   );
 
+  const entradasTotal = dias.reduce(
+    (acc, dia) => acc + (resultados.entradasPorDia[dia] || 0),
+    0
+  );
+
   // =====================================================
   // ENVIAR RESULTADOS A LA TABLA PRINCIPAL
   // =====================================================
@@ -325,6 +336,8 @@ export default function EstrategiaPersonalizada({
       nombre: nombre.trim() || "Personalizada",
       porDia: resultados.resumen,
       total,
+      entradasPorDia: resultados.entradasPorDia,
+      entradasTotal,
       serieR: resultados.serieR
     });
 

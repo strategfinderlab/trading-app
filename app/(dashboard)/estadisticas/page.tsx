@@ -30,6 +30,8 @@ type ResultadoPersonalizado = {
   nombre: string;
   porDia: Record<string, number>;
   total: number;
+  entradasPorDia: Record<string, number>;
+  entradasTotal: number;
   serieR: number[];
 };
 
@@ -391,6 +393,28 @@ export default function EstadisticasPage() {
                     {resultadoPersonalizado.total.toFixed(2)}
                   </td>
 
+                </tr>
+              )}
+
+              {/* NÚMERO DE ENTRADAS UTILIZADAS POR LA PERSONALIZADA */}
+              {resultadoPersonalizado && (
+                <tr className="bg-[#111]">
+                  <td className="px-3 py-2 border border-[#444] text-gray-300 font-bold">
+                    Nº entradas ({resultadoPersonalizado.nombre})
+                  </td>
+
+                  {dias.map((dia: string) => (
+                    <td
+                      key={dia}
+                      className="border border-[#444] px-3 py-2 text-gray-300"
+                    >
+                      {resultadoPersonalizado.entradasPorDia?.[dia] ?? 0}
+                    </td>
+                  ))}
+
+                  <td className="border border-[#444] px-3 py-2 text-[#d4af37] font-bold">
+                    {resultadoPersonalizado.entradasTotal ?? resultadoPersonalizado.serieR.length}
+                  </td>
                 </tr>
               )}
 
