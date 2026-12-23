@@ -22,6 +22,7 @@ type Filtro = {
   suma: number;
   filas: number;
   tp: number;
+  be: number;
   sl: number;
 };
 
@@ -518,6 +519,7 @@ export default function EstadisticasPage() {
               <th className="border border-[#444] px-3 py-2">Suma</th>
               <th className="border border-[#444] px-3 py-2">Filas</th>
               <th className="border border-[#444] px-3 py-2">TP</th>
+              <th className="border border-[#444] px-3 py-2">BE</th>
               <th className="border border-[#444] px-3 py-2">SL</th>
             </tr>
           </thead>
@@ -529,8 +531,17 @@ export default function EstadisticasPage() {
                 <td className="border border-[#444] px-3 py-2">{f.f2}</td>
                 <td className="border border-[#444] px-3 py-2">{f.suma.toFixed(2)}</td>
                 <td className="border border-[#444] px-3 py-2">{f.filas}</td>
-                <td className="border border-[#444] px-3 py-2">{f.tp}</td>
-                <td className="border border-[#444] px-3 py-2">{f.sl}</td>
+                <td className="border border-[#444] px-3 py-2 text-green-400 font-bold">
+                  {f.tp}
+                </td>
+
+                <td className="border border-[#444] px-3 py-2 text-yellow-400 font-bold">
+                  {f.be}
+                </td>
+
+                <td className="border border-[#444] px-3 py-2 text-red-400 font-bold">
+                  {f.sl}
+                </td>
               </tr>
             ))}
           </tbody>

@@ -517,29 +517,28 @@ export function calcularDireccion(data: any[], estrategias: string[]) {
   return resultados;
 }
 
+
 export const calcularFiltros = (data: any[]) => {
   data = reconstruirMix(data);
-  const res: any[] = [];
 
   const filtered = data.filter(
-    r => String(r["Contabilizar"]).toUpperCase() === "SI"
+    r => String(r["Contabilizar"]).trim().toUpperCase() === "SI"
   );
 
   const grouped: any = {};
 
   filtered.forEach(row => {
-
-    console.log({
-      f1: row["Filtro 1"],
-      f2: row["Filtro 2"],
-      mix: row["MIX"],
-      contabilizar: row["Contabilizar"]
-    });
-
     const f1 = (row["Filtro 1"] ?? "").toString().trim().toUpperCase();
     const f2 = (row["Filtro 2"] ?? "").toString().trim().toUpperCase();
 
     if (!f1 && !f2) return;
+
+    // No contabilizar operaciones sin resultado MIX válido
+    if (
+      row["MIX"] === null ||
+      row["MIX"] === undefined ||
+      row["MIX"] === ""
+    ) return;
 
     const key = `${f1}||${f2}`;
 
@@ -550,35 +549,39 @@ export const calcularFiltros = (data: any[]) => {
         suma: 0,
         filas: 0,
         tp: 0,
+        be: 0,
         sl: 0
       };
     }
 
-    let raw = String(row["MIX"] ?? "");
+    let raw = String(row["MIX"]);
 
     raw = raw
       .replace("R", "")
       .replace("BE", "0")
-      .replace(",", ".");
+      .replace(",", ".")
+      .trim();
 
-    const val = parseFloat(raw);
+    const val = Number(raw);
 
-    if (isNaN(val)) return;
+    if (!Number.isFinite(val)) return;
 
     grouped[key].filas++;
 
-    if (val >= 0) grouped[key].tp++;
-    else grouped[key].sl++;
+    if (val > 0) {
+      grouped[key].tp++;
+    } else if (val < 0) {
+      grouped[key].sl++;
+    } else {
+      grouped[key].be++;
+    }
 
     grouped[key].suma += val;
-
   });
 
   const result = Object.values(grouped);
 
   result.sort((a: any, b: any) => b.suma - a.suma);
-
-  console.log("FILTROS FINAL:", result);
 
   return result;
 };
