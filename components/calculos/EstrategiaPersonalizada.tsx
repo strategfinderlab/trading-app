@@ -209,6 +209,10 @@ export default function EstrategiaPersonalizada({
       JSON.stringify(config)
     );
 
+    window.dispatchEvent(
+      new Event("sfl:estrategia-personalizada-actualizada")
+    );
+
   }, [
     configuracionCargada,
     nombre,

@@ -1,117 +1,173 @@
-export const calcularTop3Mensual = (data: any[]) => {
 
-  const filtrado = data.filter(
-    r => String(r["Contabilizar"]).toUpperCase() === "SI"
+import { reconstruirMix } from "@/lib/calculosEstadisticas";
+import {
+  obtenerDatosConEstrategiaPersonalizada
+} from "@/lib/estrategiaPersonalizada";
+
+function convertirResultado(valor: any): number | null {
+  if (valor === null || valor === undefined || valor === "") {
+    return null;
+  }
+
+  const raw = String(valor)
+    .replace(/R/gi, "")
+    .replace(/BE/gi, "0")
+    .replace(",", ".")
+    .trim();
+
+  if (!raw) return null;
+
+  const numero = Number(raw);
+  return Number.isFinite(numero) ? numero : null;
+}
+
+export const calcularTop3Mensual = (data: any[]) => {
+  if (!Array.isArray(data) || data.length === 0) return [];
+
+  // Reconstruimos el MIX exclusivamente con las estrategias originales.
+  const dataMix = reconstruirMix(data);
+
+  // Aplicamos la configuración personalizada sin guardar nada en la BD.
+  const resultadoPersonalizado =
+    obtenerDatosConEstrategiaPersonalizada(dataMix);
+
+  const filtrado = resultadoPersonalizado.data.filter(
+    (r: any) =>
+      String(r["Contabilizar"] ?? "").trim().toUpperCase() === "SI"
   );
 
   if (filtrado.length === 0) return [];
 
-  const parseFecha = (fecha: string) => {
+  const parseFecha = (fecha: any): Date | null => {
     if (!fecha) return null;
 
-    const [datePart] = fecha.split(" ");
-    const [d, m, y] = datePart.split("/");
+    const [datePart] = String(fecha).split(" ");
+    const [d, m, y] = datePart.split("/").map(Number);
 
-    const date = new Date(Number(y), Number(m) - 1, Number(d));
-    return isNaN(date.getTime()) ? null : date;
+    if (!d || !m || !y) return null;
+
+    const date = new Date(y, m - 1, d);
+    return Number.isNaN(date.getTime()) ? null : date;
   };
 
-  // 🔥 detectar estrategias
   const base = [
-    "Fecha","Día semana","Par","Direc",
-    "Link antes","Tamaño SL","Comentarios","Link después",
-    "Fecha cierre","Duración","SL/TP",
-    "Filtro 1","Filtro 2","Contabilizar","MIX","id"
+    "Fecha",
+    "Día semana",
+    "Par",
+    "Direc",
+    "Link antes",
+    "Tamaño SL",
+    "Comentarios",
+    "Link después",
+    "Fecha cierre",
+    "Duración",
+    "SL/TP",
+    "Filtro 1",
+    "Filtro 2",
+    "Contabilizar",
+    "MIX",
+    "id"
   ];
 
-  const columnas = Object.keys(filtrado[0]);
+  // Detectamos las estrategias originales aunque la primera fila
+  // no tenga un resultado numérico para alguna de ellas.
+  const estrategiasOriginales = Object.keys(filtrado[0])
+    .filter(c => !base.includes(c))
+    .filter(c =>
+      filtrado.some((row: any) => convertirResultado(row[c]) !== null)
+    );
 
-  const estrategias = columnas
-    .filter(c => !base.includes(c)) // quitar base
-    .filter(c => {
-      const val = filtrado[0][c];
-      return !isNaN(parseFloat(val)); // solo numéricas
-    });
+  const nombrePersonalizada = resultadoPersonalizado.nombre;
 
-  const grouped: any = {};
+  const incluirPersonalizada =
+    resultadoPersonalizado.entradas > 0 &&
+    !estrategiasOriginales.includes(nombrePersonalizada) &&
+    nombrePersonalizada !== "MIX";
 
-  filtrado.forEach(row => {
+  const estrategiasTop = [
+    ...estrategiasOriginales,
+    ...(incluirPersonalizada ? [nombrePersonalizada] : [])
+  ];
 
+  const grouped: Record<string, any> = {};
+
+  filtrado.forEach((row: any) => {
     const fecha = parseFecha(row["Fecha"]);
     if (!fecha) return;
 
-    const mes = `${fecha.getMonth()}-${fecha.getFullYear()}`;
+    const mes = `${fecha.getFullYear()}-${String(
+      fecha.getMonth() + 1
+    ).padStart(2, "0")}`;
 
     if (!grouped[mes]) {
       grouped[mes] = {
-        fecha: fecha,
-        valores: {},
-        conteo: {}
+        fecha,
+        valores: {
+          MIX: 0
+        } as Record<string, number>,
+        conteo: {
+          MIX: 0
+        } as Record<string, number>
       };
 
-      [ "MIX", ...estrategias ].forEach(e => {
-        grouped[mes].valores[e] = 0;
-        grouped[mes].conteo[e] = 0;
+      estrategiasTop.forEach(estrategia => {
+        grouped[mes].valores[estrategia] = 0;
+        grouped[mes].conteo[estrategia] = 0;
       });
     }
 
-    [ "MIX", ...estrategias ].forEach(e => {
+    // MIX siempre se calcula de forma independiente.
+    const valorMix = convertirResultado(row["MIX"]);
 
-      let raw = String(row[e] ?? "");
+    if (valorMix !== null) {
+      grouped[mes].valores.MIX += valorMix;
+      grouped[mes].conteo.MIX += 1;
+    }
 
-      raw = raw
-        .replace("R", "")
-        .replace("BE", "0")
-        .replace(",", ".");
+    // Estrategias originales + personalizada.
+    estrategiasTop.forEach(estrategia => {
+      const valor = convertirResultado(row[estrategia]);
 
-      const val = Number(raw);
+      if (valor === null) return;
 
-      if (!isNaN(val)) {
-        grouped[mes].valores[e] += val;
-        grouped[mes].conteo[e] += 1;
-      }
+      grouped[mes].valores[estrategia] += valor;
+      grouped[mes].conteo[estrategia] += 1;
     });
   });
 
-  const resultado: any[] = [];
+  const resultado = Object.values(grouped)
+    .sort((a: any, b: any) => a.fecha.getTime() - b.fecha.getTime())
+    .map((grupo: any) => {
+      const mixValor = Number(grupo.valores.MIX.toFixed(2));
+      const mixTrades = grupo.conteo.MIX;
 
-  Object.keys(grouped).forEach(key => {
+      // Solo compiten las estrategias que realmente tienen operaciones
+      // válidas en ese mes. MIX queda fuera de esta clasificación.
+      const top3 = estrategiasTop
+        .filter(estrategia => grupo.conteo[estrategia] > 0)
+        .map(estrategia => ({
+          nombre: estrategia,
+          valor: Number(grupo.valores[estrategia].toFixed(2)),
+          trades: grupo.conteo[estrategia]
+        }))
+        .sort((a, b) => b.valor - a.valor)
+        .slice(0, 3);
 
-    const { fecha, valores, conteo } = grouped[key];
+      const mesTexto = grupo.fecha.toLocaleDateString("es-ES", {
+        month: "long",
+        year: "numeric"
+      });
 
-    const suma = { ...valores };
-    const conteos = { ...conteo };
-
-    const mixValor = suma["MIX"] || 0;
-    const mixTrades = conteos["MIX"] || 0;
-
-    delete suma["MIX"];
-
-    const top3 = Object.entries(suma)
-      .sort((a: any, b: any) => b[1] - a[1])
-      .slice(0, 3);
-
-    const mesTexto = fecha.toLocaleDateString("es-ES", {
-      month: "long",
-      year: "numeric"
+      return {
+        mes: mesTexto,
+        mix: {
+          nombre: "MIX",
+          valor: mixValor,
+          trades: mixTrades
+        },
+        top: top3
+      };
     });
 
-    resultado.push({
-      mes: mesTexto,
-
-      mix: {
-        nombre: "MIX",
-        valor: mixValor,
-        trades: mixTrades
-      },
-
-      top: top3.map(([nombre, valor]: any, i) => ({
-        nombre,
-        valor,
-        trades: conteos[nombre] || 0
-      }))
-    });
-  });
-
-  return resultado.sort((a, b) => 0); // luego si quieres ordenamos
+  return resultado;
 };

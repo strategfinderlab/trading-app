@@ -2,14 +2,26 @@
 
 import dynamic from "next/dynamic";
 import { reconstruirMix } from "@/lib/calculosEstadisticas";
+import { getPlotlyLayout } from "@/lib/plotlyStyle";
+import { obtenerDatosConEstrategiaPersonalizada } from "@/lib/estrategiaPersonalizada";
 
 const Plot = dynamic(() => import("react-plotly.js"), {
   ssr: false
 });
-import { getPlotlyLayout } from "@/lib/plotlyStyle";
+
+const CLAVE_PERSONALIZADA = "__SFL_PERSONALIZADA__";
 
 export default function SemanalChart({ data, estrategias }: any) {
+  // Reconstruimos MIX antes de añadir la columna personalizada.
   const dataMix = reconstruirMix(data);
+
+  const personalizada = obtenerDatosConEstrategiaPersonalizada(dataMix);
+
+  const dataPersonalizada = personalizada.data.map((row: any) => ({
+    ...row,
+    [CLAVE_PERSONALIZADA]: row[personalizada.nombre]
+  }));
+
   const parseFecha = (fecha: string) => {
     if (!fecha) return null;
 
@@ -27,7 +39,7 @@ export default function SemanalChart({ data, estrategias }: any) {
       Number(min)
     );
 
-    return isNaN(d.getTime()) ? null : d;
+    return Number.isNaN(d.getTime()) ? null : d;
   };
 
   const getSemana = (date: Date) => {
@@ -41,41 +53,94 @@ export default function SemanalChart({ data, estrategias }: any) {
     return monday.toISOString();
   };
 
+  // Tipamos explícitamente las estrategias originales.
+  const estrategiasOriginales: string[] = [
+    ...new Set<string>(
+      (estrategias ?? []).filter(
+        (e: any): e is string =>
+          typeof e === "string" && e !== "" && e !== "id"
+      )
+    )
+  ];
+
+  const estrategiasMostrar = estrategiasOriginales.map(
+    (nombre: string) => ({
+      clave: nombre,
+      nombre
+    })
+  );
+
+  // Añadimos la personalizada solo si tiene operaciones válidas.
+  if (
+    personalizada.entradas > 0 &&
+    personalizada.nombre !== "MIX" &&
+    !estrategiasOriginales.includes(personalizada.nombre)
+  ) {
+    estrategiasMostrar.push({
+      clave: CLAVE_PERSONALIZADA,
+      nombre: personalizada.nombre
+    });
+  }
+
   return (
     <div className="flex flex-col gap-12">
+      {estrategiasMostrar.map(({ clave, nombre }) => {
+        const esPersonalizada = clave === CLAVE_PERSONALIZADA;
 
-      {estrategias.map((estrategia: string) => {
+        const filas = esPersonalizada
+          ? dataPersonalizada.filter(
+              (row: any) =>
+                String(row["Contabilizar"]).trim().toUpperCase() === "SI"
+            )
+          : dataMix;
 
-        const grouped: any = {};
+        const grouped: Record<string, number> = {};
 
-        data.forEach((row: any) => {
-
+        filas.forEach((row: any) => {
           const fecha = parseFecha(row["Fecha"]);
           if (!fecha) return;
 
-          let raw = String(row[estrategia] ?? "");
+          const rawOriginal = row[esPersonalizada ? CLAVE_PERSONALIZADA : clave];
 
-          raw = raw
-            .replace("R", "")
-            .replace("BE", "0")
-            .replace(",", ".");
+          if (
+            rawOriginal === "" ||
+            rawOriginal === undefined ||
+            rawOriginal === null
+          ) {
+            return;
+          }
+
+          const raw = String(rawOriginal)
+            .replace(/R/gi, "")
+            .replace(/BE/gi, "0")
+            .replace(",", ".")
+            .trim();
+
+          if (!raw) return;
 
           const val = Number(raw);
 
-          if (isNaN(val)) return;
+          if (!Number.isFinite(val)) return;
 
           const semana = getSemana(fecha);
 
-          if (!grouped[semana]) grouped[semana] = 0;
+          if (grouped[semana] === undefined) {
+            grouped[semana] = 0;
+          }
 
           grouped[semana] += val;
         });
 
-        const semanas = Object.keys(grouped)
-          .sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
-        const valores = semanas.map(s => grouped[s]);
+        const semanas = Object.keys(grouped).sort(
+          (a, b) =>
+            new Date(a).getTime() - new Date(b).getTime()
+        );
 
-        if (valores.every(v => v === 0)) return null;
+        const valores = semanas.map(s =>
+          Number(grouped[s].toFixed(2))
+        );
+
+        if (semanas.length === 0) return null;
 
         const labels = semanas.map(s => {
           const d = new Date(s);
@@ -86,10 +151,9 @@ export default function SemanalChart({ data, estrategias }: any) {
         });
 
         return (
-          <div key={estrategia}>
-
+          <div key={clave}>
             <h3 className="text-center text-[#d4af37] mb-2 text-lg font-bold">
-              {estrategia}
+              {nombre}
             </h3>
 
             <Plot
@@ -113,7 +177,7 @@ export default function SemanalChart({ data, estrategias }: any) {
                 height: 400,
                 margin: { l: 40, r: 20, t: 20, b: 160 },
                 xaxis: {
-                tickangle: -90
+                  tickangle: -90
                 }
               }}
               style={{ width: "100%" }}

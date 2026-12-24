@@ -2,6 +2,9 @@
 "use client";
 
 import { reconstruirMix } from "@/lib/calculosEstadisticas";
+import {
+  obtenerDatosConEstrategiaPersonalizada
+} from "@/lib/estrategiaPersonalizada";
 
 type Props = {
   data: any[];
@@ -23,7 +26,7 @@ const horas = [3, 7, 11, 15, 19, 23];
 function parseFecha(str: string) {
   if (!str) return null;
 
-  const [fechaPart, horaPart] = str.split(" ");
+  const [fechaPart, horaPart] = String(str).split(" ");
 
   if (!fechaPart || !horaPart) return null;
 
@@ -32,7 +35,25 @@ function parseFecha(str: string) {
 
   const fecha = new Date(y, m - 1, d, hh, mm);
 
-  return isNaN(fecha.getTime()) ? null : fecha;
+  return Number.isNaN(fecha.getTime()) ? null : fecha;
+}
+
+function convertirResultado(valor: any): number | null {
+  if (valor === null || valor === undefined || valor === "") {
+    return null;
+  }
+
+  const raw = String(valor)
+    .replace(/R/gi, "")
+    .replace(/BE/gi, "0")
+    .replace(",", ".")
+    .trim();
+
+  if (!raw) return null;
+
+  const numero = Number(raw);
+
+  return Number.isFinite(numero) ? numero : null;
 }
 
 function formatoResultado(valor: number | null) {
@@ -55,23 +76,39 @@ function calcularMejor(
     };
   }
 
-  const resultados = estrategias.map(estrategia => {
-    const total = entradas.reduce(
-      (suma: number, r: any) => {
-        const valor = Number(r[estrategia]);
+  const resultados = estrategias
+    .map(estrategia => {
+      let total = 0;
+      let operacionesValidas = 0;
 
-        return suma + (
-          Number.isFinite(valor) ? valor : 0
-        );
-      },
-      0
-    );
+      entradas.forEach((r: any) => {
+        const valor = convertirResultado(r[estrategia]);
 
+        if (valor === null) return;
+
+        total += valor;
+        operacionesValidas += 1;
+      });
+
+      // Una estrategia sin operaciones válidas no compite.
+      if (operacionesValidas === 0) return null;
+
+      return {
+        nombre: estrategia,
+        resultado: Number(total.toFixed(2))
+      };
+    })
+    .filter((r): r is {
+      nombre: string;
+      resultado: number;
+    } => r !== null);
+
+  if (resultados.length === 0) {
     return {
-      nombre: estrategia,
-      resultado: total
+      nombre: "—",
+      resultado: null
     };
-  });
+  }
 
   const mejorResultado = Math.max(
     ...resultados.map(r => r.resultado)
@@ -99,10 +136,16 @@ export default function HorasFijasTabla({
   estrategias
 }: Props) {
 
-  // Mismo procesamiento que el análisis por horas.
+  // Reconstruimos el MIX original antes de aplicar la personalizada.
   const dataMix = reconstruirMix(data);
 
-  // Todas las estrategias individuales, excepto MIX.
+  // Aplicamos la configuración guardada en el navegador.
+  const resultadoPersonalizado =
+    obtenerDatosConEstrategiaPersonalizada(dataMix);
+
+  const operacionesConPersonalizada = resultadoPersonalizado.data;
+
+  // Estrategias originales: nunca incluimos MIX en la competición.
   const estrategiasUnicas = Array.from(
     new Set(
       estrategias.filter(
@@ -114,11 +157,22 @@ export default function HorasFijasTabla({
     )
   );
 
+  // Añadimos la personalizada solo si tiene operaciones válidas.
+  if (
+    resultadoPersonalizado.entradas > 0 &&
+    !estrategiasUnicas.includes(resultadoPersonalizado.nombre) &&
+    resultadoPersonalizado.nombre !== "MIX"
+  ) {
+    estrategiasUnicas.push(resultadoPersonalizado.nombre);
+  }
+
   // Preparar las operaciones y sus fechas.
-  const operaciones = dataMix.map((r: any) => ({
-    ...r,
-    fechaCalculada: parseFecha(r["Fecha"])
-  })).filter((r: any) => r.fechaCalculada !== null);
+  const operaciones = operacionesConPersonalizada
+    .map((r: any) => ({
+      ...r,
+      fechaCalculada: parseFecha(r["Fecha"])
+    }))
+    .filter((r: any) => r.fechaCalculada !== null);
 
   // ==========================================
   // TABLA 1: MEJOR ESTRATEGIA POR HORA
@@ -126,7 +180,6 @@ export default function HorasFijasTabla({
   // ==========================================
 
   const resultadosHora = horas.map(hora => {
-
     const entradas = operaciones.filter(
       (r: any) =>
         r.fechaCalculada.getHours() === hora
@@ -151,9 +204,7 @@ export default function HorasFijasTabla({
   const resultadosDiaHora: any[] = [];
 
   dias.forEach(dia => {
-
     horas.forEach(hora => {
-
       const entradas = operaciones.filter(
         (r: any) =>
           r["Día semana"] === dia &&
@@ -171,9 +222,7 @@ export default function HorasFijasTabla({
         entradas: entradas.length,
         ...mejor
       });
-
     });
-
   });
 
   return (
@@ -182,7 +231,6 @@ export default function HorasFijasTabla({
       {/* TABLA 1: SEMANA COMPLETA POR HORA */}
 
       <section>
-
         <h3 className="text-lg font-bold text-[#d4af37] mb-4">
           🕒 Mejor estrategia por hora (semana completa)
         </h3>
@@ -193,9 +241,7 @@ export default function HorasFijasTabla({
         </p>
 
         <div className="overflow-x-auto rounded-lg border border-[#333]">
-
           <table className="w-full min-w-[550px] text-sm text-white">
-
             <thead className="bg-[#202020] text-[#d4af37]">
               <tr>
                 <th className="px-4 py-4 text-left">Hora</th>
@@ -223,24 +269,23 @@ export default function HorasFijasTabla({
                     {fila.nombre}
                   </td>
 
-                  <td className={`px-4 py-4 text-right font-semibold ${
-                    colorResultado(fila.resultado)
-                  }`}>
+                  <td
+                    className={`px-4 py-4 text-right font-semibold ${
+                      colorResultado(fila.resultado)
+                    }`}
+                  >
                     {formatoResultado(fila.resultado)}
                   </td>
                 </tr>
               ))}
             </tbody>
-
           </table>
         </div>
-
       </section>
 
       {/* TABLA 2: CADA DÍA Y CADA HORA */}
 
       <section>
-
         <h3 className="text-lg font-bold text-[#d4af37] mb-4">
           📅 Mejor estrategia por día y hora
         </h3>
@@ -251,9 +296,7 @@ export default function HorasFijasTabla({
         </p>
 
         <div className="overflow-x-auto rounded-lg border border-[#333]">
-
           <table className="w-full min-w-[600px] text-sm text-white">
-
             <thead className="bg-[#202020] text-[#d4af37]">
               <tr>
                 <th className="px-4 py-4 text-left">Día</th>
@@ -274,7 +317,6 @@ export default function HorasFijasTabla({
                       : "bg-[#1c1c1c]"
                   }`}
                 >
-
                   <td className="px-4 py-3 font-semibold">
                     {fila.dia}
                   </td>
@@ -291,28 +333,25 @@ export default function HorasFijasTabla({
                     {fila.nombre}
                   </td>
 
-                  <td className={`px-4 py-3 text-right font-semibold ${
-                    colorResultado(fila.resultado)
-                  }`}>
+                  <td
+                    className={`px-4 py-3 text-right font-semibold ${
+                      colorResultado(fila.resultado)
+                    }`}
+                  >
                     {formatoResultado(fila.resultado)}
                   </td>
-
                 </tr>
               ))}
             </tbody>
-
           </table>
-
         </div>
-
       </section>
 
       <p className="text-xs text-gray-500">
-        Se comparan todas las estrategias individuales, excluyendo MIX.
-        La ganadora es la que obtiene el mayor resultado acumulado.
-        En caso de empate se muestran todas las ganadoras.
+        Se comparan las estrategias individuales y la personalizada,
+        excluyendo MIX. Las estrategias sin operaciones válidas no
+        compiten. En caso de empate se muestran todas las ganadoras.
       </p>
-
     </div>
   );
 }
